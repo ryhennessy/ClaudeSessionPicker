@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""csess - fuzzy-find a Claude Code session and resume it in the right directory.
+
+  csess               pick a session with fzf, cd to its folder, run `claude --resume <id>`
+  csess -q TEXT       start fzf with TEXT already typed in the query
+  csess --delete      multi-select sessions (Tab to mark) and move them to the trash
+  csess --print       print "<cwd>\t<session id>" for the pick instead of launching
+  csess --list        dump the fzf input lines (used internally)
+  csess --preview ID  show details for one session (used internally)
+"""
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+PROJECTS = os.path.expanduser("~/.claude/projects")
+HOME = os.path.expanduser("~")
+CWD_RE = re.compile(r'"(?:cwd|workingDirectory)":"((?:[^"\\]|\\.)*)"')
+
+
+def clip(s, n):
+    s = " ".join(s.split())
+    return s if len(s) <= n else s[: n - 1] + "…"
+
+
+def first_text(content):
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        for part in content:
+            if isinstance(part, dict) and part.get("type") == "text":
+                return part.get("text", "")
+    return ""
+
+
+def load(path):
+    """Return a dict describing one session file, or None if it has no real prompt."""
+    sid = os.path.basename(path)[:-6]
+    info = {"id": sid, "mtime": os.path.getmtime(path), "name": "", "title": "",
+            "first": "", "last": "", "cwd": "", "msgs": 0, "branch": "", "path": path}
+    with open(path, errors="replace") as fh:
+        for line in fh:
+            if not info["cwd"]:
+                m = CWD_RE.search(line)
+                if m:
+                    try:
+                        info["cwd"] = json.loads('"' + m.group(1) + '"')
+                    except ValueError:
+                        pass
+            if '"type":"user"' in line[:200] or '"type": "user"' in line[:200]:
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                if d.get("isSidechain") or d.get("isMeta"):
+                    continue
+                txt = first_text(d.get("message", {}).get("content"))
+                if not txt or txt.lstrip().startswith(("<", "Caveat:")):
+                    continue  # slash-command / system noise
+                info["msgs"] += 1
+                if not info["first"]:
+                    info["first"] = txt
+                if not info["branch"]:
+                    info["branch"] = d.get("gitBranch", "") or ""
+            elif line.startswith('{"type":"ai-title"'):
+                info["title"] = json.loads(line).get("aiTitle", "")
+            elif line.startswith('{"type":"agent-name"'):
+                info["name"] = json.loads(line).get("agentName", "")
+            elif line.startswith('{"type":"last-prompt"'):
+                info["last"] = json.loads(line).get("lastPrompt", "")
+    if not info["msgs"]:
+        return None
+    if not info["cwd"]:  # fall back to decoding the folder name (lossy for dashes)
+        enc = os.path.basename(os.path.dirname(path))
+        info["cwd"] = enc.replace("-", "/")
+    return info
+
+
+def sessions():
+    out = []
+    for p in glob.glob(os.path.join(PROJECTS, "*", "*.jsonl")):
+        try:
+            s = load(p)
+        except OSError:
+            continue
+        if s:
+            out.append(s)
+    out.sort(key=lambda s: s["mtime"], reverse=True)
+    return out
+
+
+def ago(t):
+    d = time.time() - t
+    for unit, secs in (("d", 86400), ("h", 3600), ("m", 60)):
+        if d >= secs:
+            return f"{int(d // secs)}{unit} ago"
+    return "just now"
+
+
+def short(path):
+    return "~" + path[len(HOME):] if path == HOME or path.startswith(HOME + "/") else path
+
+
+def cmd_list():
+    for s in sessions():
+        label = s["name"] or s["title"] or clip(s["first"], 60)
+        gone = "" if os.path.isdir(s["cwd"]) else " [missing dir]"
+        # fields: id <TAB> cwd <TAB> visible text (fields 1-2 are hidden by fzf)
+        # the visible text also holds the first/last prompt so fzf can search them
+        # ANSI colors: session name bold green, last prompt dim (fzf runs with --ansi)
+        vis = (f"{ago(s['mtime']):>8}  {short(s['cwd']):<38}  "
+               f"\033[1;32m{clip(label, 60):<60}\033[0m{gone}"
+               f"   \033[2m· {clip(s['last'] or s['first'], 120)}\033[0m")
+        print(f"{s['id']}\t{s['cwd']}\t{s['path']}\t{vis}")
+
+
+def cmd_preview(sid):
+    for s in sessions():
+        if s["id"] == sid:
+            print(f"Name:     {s['name'] or '-'}")
+            print(f"Title:    {s['title'] or '-'}")
+            print(f"Folder:   {short(s['cwd'])}{'' if os.path.isdir(s['cwd']) else '  (MISSING)'}")
+            print(f"Branch:   {s['branch'] or '-'}")
+            print(f"Updated:  {time.strftime('%Y-%m-%d %H:%M', time.localtime(s['mtime']))} ({ago(s['mtime'])})")
+            print(f"Prompts:  {s['msgs']}")
+            print(f"Session:  {s['id']}")
+            print("\n── First prompt ──\n" + clip(s["first"], 600))
+            print("\n── Last prompt ──\n" + clip(s["last"], 600))
+            return
+
+
+def cmd_delete(me, lister_out):
+    """fzf multi-select (Tab marks), confirm, then trash-put each session."""
+    cmd = ["fzf", "--ansi", "--multi", "--delimiter=\t", "--with-nth=4", "--no-sort",
+           "--prompt=delete> ", "--marker=✗ ",
+           "--header=DELETE MODE   tab: mark   enter: review & delete   esc: cancel",
+           "--preview", f"{me} --preview {{1}}", "--preview-window=right,45%,wrap"]
+    fzf = subprocess.run(cmd, input=lister_out, stdout=subprocess.PIPE, text=True)
+    rows = [r.split("\t", 3) for r in fzf.stdout.splitlines() if r.strip()]
+    if fzf.returncode != 0 or not rows:
+        print("Nothing selected.", file=sys.stderr); return 130
+    print(f"\nAbout to move {len(rows)} session(s) to the trash:\n")
+    for sid, cwd, path, vis in rows:
+        print("  " + re.sub(r"\033\[[0-9;]*m", "", vis).split("   ·")[0].rstrip())
+    try:
+        with open("/dev/tty") as tty:
+            print("\nType 'yes' to confirm: ", end="", flush=True)
+            answer = tty.readline().strip().lower()
+    except OSError:
+        answer = ""
+    if answer != "yes":
+        print("Cancelled. Nothing deleted."); return 1
+    failed = 0
+    for sid, cwd, path, vis in rows:
+        targets = [path]
+        extra = path[:-6]  # <id>/ folder holding subagent logs / tool results, if present
+        if os.path.isdir(extra):
+            targets.append(extra)
+        r = subprocess.run(["trash-put", "--", *targets])
+        failed += r.returncode != 0
+    print(f"Trashed {len(rows) - failed} session(s)." + (f" {failed} failed." if failed else
+          " Restore with trash-restore / trash-list if needed."))
+    return 1 if failed else 0
+
+
+def main(argv):
+    if argv[:1] == ["--list"]:
+        return cmd_list()
+    if argv[:1] == ["--preview"]:
+        return cmd_preview(argv[1])
+    query, print_only, delete = "", False, False
+    i = 0
+    while i < len(argv):
+        if argv[i] in ("-q", "--query") and i + 1 < len(argv):
+            query = argv[i + 1]; i += 1
+        elif argv[i] == "--delete":
+            delete = True
+        elif argv[i] == "--print":
+            print_only = True
+        elif argv[i] in ("-h", "--help"):
+            print(__doc__); return
+        i += 1
+
+    me = os.path.abspath(__file__)
+    lister = subprocess.run([me, "--list"], capture_output=True, text=True)
+    if not lister.stdout.strip():
+        print("No Claude Code sessions found.", file=sys.stderr); return 1
+    if delete:
+        return cmd_delete(me, lister.stdout)
+    fzf = subprocess.run(
+        ["fzf", "--ansi", "--delimiter=\t", "--with-nth=4", "--no-sort", "--query", query,
+         "--prompt=claude session> ", "--header=enter: resume   esc: cancel",
+         "--preview", f"{me} --preview {{1}}", "--preview-window=right,45%,wrap"],
+        input=lister.stdout, stdout=subprocess.PIPE, text=True)
+    pick = fzf.stdout.strip()
+    if fzf.returncode != 0 or not pick:
+        return 130
+    sid, cwd, _, _ = pick.split("\t", 3)
+    if print_only:
+        print(f"{cwd}\t{sid}"); return 0
+    if not os.path.isdir(cwd):
+        print(f"Folder no longer exists: {cwd}", file=sys.stderr); return 1
+    os.chdir(cwd)
+    os.execvp("claude", ["claude", "--resume", sid])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
