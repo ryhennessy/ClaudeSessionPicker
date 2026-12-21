@@ -65,6 +65,26 @@ An optional preview for `Ctrl-T` (needs [`bat`](https://github.com/sharkdp/bat))
 export FZF_CTRL_T_OPTS="--preview \"bat --color=always {}\""
 ```
 
+## Installing trash-cli (for `csess --delete`)
+
+`csess --delete` moves sessions to your desktop trash with `trash-put` instead of permanently deleting them. This is the only feature that needs it; the resume picker works without it.
+
+| System | Command |
+|---|---|
+| Fedora / RHEL | `sudo dnf install trash-cli` |
+| Debian / Ubuntu | `sudo apt install trash-cli` |
+| Arch | `sudo pacman -S trash-cli` |
+| macOS (Homebrew) | `brew install trash-cli` |
+| Any (with pipx) | `pipx install trash-cli` |
+
+Check it with `trash-put --version`. It also provides the commands for undoing a delete:
+
+| Command | What it does |
+|---|---|
+| `trash-list` | List trashed files with their original paths and deletion times. |
+| `trash-restore` | Pick a trashed file and put it back where it came from. |
+| `trash-empty` | Permanently empty the trash. |
+
 ## Installing csess
 
 ```sh
