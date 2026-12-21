@@ -171,8 +171,13 @@ Claude Code removes old session transcripts on its own after a retention period 
 ## Files
 
 ```
+LICENSE            GPL-3.0
 csess              the script (Python 3, standard library only)
 install.sh         copies csess to ~/.local/bin and checks dependencies
 shell/csess.zsh    Ctrl-G widget
 shell/fzf.zsh      optional fzf shell integration + Ctrl-T preview
 ```
+
+## License
+
+GPL-3.0. See [`LICENSE`](LICENSE).
