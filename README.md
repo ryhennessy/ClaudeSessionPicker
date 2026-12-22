@@ -13,14 +13,12 @@ Claude Code ties each session to the directory you started it in, so `claude --r
 claude session> █
 ```
 
-*(Illustrative mock-up. Names and folders are made up. The `auth-token-refresh` row is a session renamed with `/rename`.)*
-
 Each row shows: age, folder, session name (bold green), and the start of your last prompt (dim). fzf searches all of that text. A preview pane shows the folder, git branch, last-updated time, session ID, and your first and last prompts.
 
 ## Features
 
 - **`csess`**: pick a session, jump to its folder, resume it.
-- **`csess -q TEXT`**: open the picker with `TEXT` already typed in the search box.
+- **`csess -q TEXT`**: open the picker with `TEXT` already typed in the search box. Quotes are optional: `csess -q api auth` and `csess -q "api auth"` are the same.
 - **`csess --delete`**: mark sessions with `Tab`, review them, type `yes`, and they are moved to the trash (recoverable). It never uses `rm`.
 - **`csess --print`**: print `<folder><TAB><session id>` for the pick instead of launching.
 - **Ctrl-G binding** (zsh): runs `csess` from your prompt.
@@ -168,8 +166,8 @@ cd ~/projects/blog && claude --resume 3f2a9c1e-7b64-4d0a-9e55-0c1d8a6b2f47
 
 ```
 csess -q blog            # folder name
-csess -q "tags page"     # something you remember saying
-csess -q "api auth"    # several words, in any order
+csess -q tags page       # something you remember saying
+csess -q api auth        # several words, in any order (quotes optional)
 ```
 
 **Folder no longer exists.** The row is flagged, and Enter refuses to launch:

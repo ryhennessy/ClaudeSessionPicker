@@ -2,7 +2,7 @@
 """csess - fuzzy-find a Claude Code session and resume it in the right directory.
 
   csess               pick a session with fzf, cd to its folder, run `claude --resume <id>`
-  csess -q TEXT       start fzf with TEXT already typed in the query
+  csess -q TEXT       start fzf with TEXT already typed in the query (quotes optional)
   csess --delete      multi-select sessions (Tab to mark) and move them to the trash
   csess --print       print "<cwd>\t<session id>" for the pick instead of launching
   csess --list        dump the fzf input lines (used internally)
@@ -174,8 +174,12 @@ def main(argv):
     query, print_only, delete = "", False, False
     i = 0
     while i < len(argv):
-        if argv[i] in ("-q", "--query") and i + 1 < len(argv):
-            query = argv[i + 1]; i += 1
+        if argv[i] in ("-q", "--query"):
+            # take every following word up to the next flag, so quotes are optional
+            words = []
+            while i + 1 < len(argv) and not argv[i + 1].startswith("-"):
+                words.append(argv[i + 1]); i += 1
+            query = " ".join(words)
         elif argv[i] == "--delete":
             delete = True
         elif argv[i] == "--print":
