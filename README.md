@@ -5,10 +5,15 @@ Fuzzy-find any [Claude Code](https://claude.com/claude-code) session, from any f
 Claude Code ties each session to the directory you started it in, so `claude --resume` only lists sessions for the *current* folder. If you keep a folder per topic, it's easy to lose track of which folder holds which conversation. `csess` reads every session on your machine, shows them in one [fzf](https://github.com/junegunn/fzf) list, and on Enter does `cd <session folder> && claude --resume <id>` for you.
 
 ```
- 4d ago  ~/Chats/BorgCleanUp      Borg and Syncthing backup strategy   · Use short weekday name place...
- 4d ago  ~/Progs/borgBackup       Borgmatic migration and offsite ...  · I don't think there is a reason...
- 5d ago  ~/Chats/glaceDashboard   Glances dashboard Uptime Kuma ...    · This is all great. Lets hold off...
+ 12d ago  ~/projects/api-gateway      Rate limiter design review           · can you add a test for the burst case
+  6d ago  ~/notes/home-network        Pi-hole and VLAN setup               · what ports does the DNS container need
+  3d ago  ~/projects/blog             Migrate blog to static site          · the build fails on the tags page
+  1d ago  ~/projects/api-gateway      auth-token-refresh                   · looks good, push it
+  2h ago  ~/scratch/recipes           Scale recipe for 12 people           · convert the oven temps to celsius
+claude session> █
 ```
+
+*(Illustrative mock-up. Names and folders are made up. The `auth-token-refresh` row is a session renamed with `/rename`.)*
 
 Each row shows: age, folder, session name (bold green), and the start of your last prompt (dim). fzf searches all of that text. A preview pane shows the folder, git branch, last-updated time, session ID, and your first and last prompts.
 
@@ -131,16 +136,100 @@ Notes on the key choice:
 
 ## Using it
 
-**Resume picker** (`csess` / Ctrl-G): type to filter, arrows to move, Enter to resume, Esc to cancel.
+### Resume picker (`csess` or Ctrl-G)
 
-**Delete picker** (`csess --delete`): header reads `DELETE MODE`.
+Type to filter, arrows to move, Enter to resume, Esc to cancel. The preview pane on the right updates as you move.
 
-1. Arrow to a session and press `Tab` to mark it (a `✗` appears). Mark as many as you like.
-2. Press Enter. The marked sessions are listed.
-3. Type `yes` to confirm. Anything else cancels and nothing is deleted.
-4. Each session file (and its sibling subagent folder, if any) is moved to the trash with `trash-put`. Undo with `trash-restore`.
+```
+ 12d ago  ~/projects/api-gateway   Rate limiter design r…  │ Name:     -
+  6d ago  ~/notes/home-network     Pi-hole and VLAN setup  │ Title:    Migrate blog to static site
+▌ 3d ago  ~/projects/blog          Migrate blog to static… │ Folder:   ~/projects/blog
+  1d ago  ~/projects/api-gateway   auth-token-refresh      │ Branch:   main
+  2h ago  ~/scratch/recipes        Scale recipe for 12 pe… │ Updated:  2026-03-14 09:41 (3d ago)
+                                                           │ Prompts:  14
+                                                           │ Session:  3f2a9c1e-7b64-4d0a-9e55-0c1d8a6b2f47
+                                                           │
+                                                           │ ── First prompt ──
+                                                           │ I want to move my blog from WordPress to a
+                                                           │ static site generator. What are my options?
+                                                           │
+                                                           │ ── Last prompt ──
+                                                           │ the build fails on the tags page
+claude session> █
+```
+
+Press Enter on the highlighted row and `csess` does the equivalent of:
+
+```sh
+cd ~/projects/blog && claude --resume 3f2a9c1e-7b64-4d0a-9e55-0c1d8a6b2f47
+```
+
+**Searching.** fzf matches against the age, folder, name and prompt text, so any of these find the same session:
+
+```
+csess -q blog            # folder name
+csess -q "tags page"     # something you remember saying
+csess -q "api auth"    # several words, in any order
+```
+
+**Folder no longer exists.** The row is flagged, and Enter refuses to launch:
+
+```
+ 41d ago  ~/projects/old-demo   Prototype chat widget [missing dir]   · ship it
+$ csess
+Folder no longer exists: /home/you/projects/old-demo
+```
+
+### Delete picker (`csess --delete`)
+
+The header reads `DELETE MODE`. Arrow to a session and press `Tab` to mark it (a `✗` appears). Mark as many as you like, then press Enter.
+
+```
+ 12d ago  ~/projects/api-gateway   Rate limiter design r…
+✗ 6d ago  ~/notes/home-network     Pi-hole and VLAN setup
+▌ 3d ago  ~/projects/blog          Migrate blog to static…
+✗ 2h ago  ~/scratch/recipes        Scale recipe for 12 pe…
+delete> █
+DELETE MODE   tab: mark   enter: review & delete   esc: cancel
+```
+
+The marked sessions are listed, and nothing happens until you type `yes`:
+
+```
+About to move 2 session(s) to the trash:
+
+  6d ago  ~/notes/home-network     Pi-hole and VLAN setup
+  2h ago  ~/scratch/recipes        Scale recipe for 12 people
+
+Type 'yes' to confirm: yes
+Trashed 2 session(s). Restore with trash-restore / trash-list if needed.
+```
+
+Anything other than `yes` cancels:
+
+```
+Type 'yes' to confirm: no
+Cancelled. Nothing deleted.
+```
+
+Each session file (and its sibling subagent folder, if any) is moved to the trash with `trash-put`. To bring one back:
+
+```
+$ trash-list | grep 3f2a9c1e
+2026-03-17 10:02:11 /home/you/.claude/projects/-home-you-projects-blog/3f2a9c1e-....jsonl
+$ trash-restore
+```
 
 Don't delete the session you are currently inside.
+
+### Printing instead of launching (`csess --print`)
+
+Useful in scripts. The output is `<folder><TAB><session id>`:
+
+```
+$ csess --print
+/home/you/projects/blog	3f2a9c1e-7b64-4d0a-9e55-0c1d8a6b2f47
+```
 
 ### Keeping sessions easy to find: `/rename`
 
@@ -151,6 +240,14 @@ Claude auto-generates a title for each session, and two sessions can end up with
 ```
 
 or start one with `claude -n tmux-sidebar-tweaks`. `csess` shows that name instead of the generated title.
+
+Before and after (two sessions with near-identical generated titles):
+
+```
+ Before                                                After
+ 20h ago  ~/notes   Tmux agent sidebar plugin setup    20h ago  ~/notes   tmux-sidebar-tweaks
+ 20h ago  ~/notes   Tmux agent sidebar plugin setup    20h ago  ~/notes   tmux-sidebar-colors
+```
 
 ## How it works
 
