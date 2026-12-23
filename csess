@@ -104,14 +104,29 @@ def short(path):
     return "~" + path[len(HOME):] if path == HOME or path.startswith(HOME + "/") else path
 
 
+CHATS = os.path.join(HOME, "Chats")
+MAX_FOLDER = 42
+
+
+def folder_label(path):
+    """Folder column text: relative to ~/Chats, trimmed from the left if too long."""
+    if path.startswith(CHATS + "/"):
+        text = path[len(CHATS) + 1:]
+    else:
+        text = short(path)
+    return text if len(text) <= MAX_FOLDER else "…" + text[1 - MAX_FOLDER:]
+
+
 def cmd_list():
-    for s in sessions():
+    found = sessions()
+    width = max((len(folder_label(s["cwd"])) for s in found), default=0)
+    for s in found:
         label = s["name"] or s["title"] or clip(s["first"], 60)
         gone = "" if os.path.isdir(s["cwd"]) else " [missing dir]"
         # fields: id <TAB> cwd <TAB> visible text (fields 1-2 are hidden by fzf)
         # the visible text also holds the first/last prompt so fzf can search them
         # ANSI colors: session name bold green, last prompt dim (fzf runs with --ansi)
-        vis = (f"{ago(s['mtime']):>8}  {short(s['cwd']):<38}  "
+        vis = (f"{ago(s['mtime']):>8}  {folder_label(s['cwd']):<{width}}  "
                f"\033[1;32m{clip(label, 60):<60}\033[0m{gone}"
                f"   \033[2m· {clip(s['last'] or s['first'], 120)}\033[0m")
         print(f"{s['id']}\t{s['cwd']}\t{s['path']}\t{vis}")
@@ -134,7 +149,7 @@ def cmd_preview(sid):
 
 def cmd_delete(me, lister_out):
     """fzf multi-select (Tab marks), confirm, then trash-put each session."""
-    cmd = ["fzf", "--ansi", "--multi", "--delimiter=\t", "--with-nth=4", "--no-sort",
+    cmd = ["fzf", "--ansi", "--multi", "--delimiter=\t", "--with-nth=4", "--no-sort", "--no-hscroll",
            "--prompt=delete> ", "--marker=✗ ",
            "--header=DELETE MODE   tab: mark   enter: review & delete   esc: cancel",
            "--preview", f"{me} --preview {{1}}", "--preview-window=right,45%,wrap"]
@@ -195,7 +210,7 @@ def main(argv):
     if delete:
         return cmd_delete(me, lister.stdout)
     fzf = subprocess.run(
-        ["fzf", "--ansi", "--delimiter=\t", "--with-nth=4", "--no-sort", "--query", query,
+        ["fzf", "--ansi", "--delimiter=\t", "--with-nth=4", "--no-sort", "--no-hscroll", "--query", query,
          "--prompt=claude session> ", "--header=enter: resume   esc: cancel",
          "--preview", f"{me} --preview {{1}}", "--preview-window=right,45%,wrap"],
         input=lister.stdout, stdout=subprocess.PIPE, text=True)
