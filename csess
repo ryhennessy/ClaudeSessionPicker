@@ -7,6 +7,8 @@
   csess --print       print "<cwd>\t<session id>" for the pick instead of launching
   csess --list        dump the fzf input lines (used internally)
   csess --preview ID  show details for one session (used internally)
+
+Set CSESS_BASE_DIR to show folders under that directory as relative paths.
 """
 import glob
 import json
@@ -104,14 +106,14 @@ def short(path):
     return "~" + path[len(HOME):] if path == HOME or path.startswith(HOME + "/") else path
 
 
-CHATS = os.path.join(HOME, "Chats")
+BASE_DIR = os.path.expanduser(os.environ.get("CSESS_BASE_DIR", "")).rstrip("/")
 MAX_FOLDER = 42
 
 
 def folder_label(path):
-    """Folder column text: relative to ~/Chats, trimmed from the left if too long."""
-    if path.startswith(CHATS + "/"):
-        text = path[len(CHATS) + 1:]
+    """Folder column text: relative to $CSESS_BASE_DIR, trimmed from the left if too long."""
+    if BASE_DIR and path.startswith(BASE_DIR + "/"):
+        text = path[len(BASE_DIR) + 1:]
     else:
         text = short(path)
     return text if len(text) <= MAX_FOLDER else "…" + text[1 - MAX_FOLDER:]

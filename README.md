@@ -178,6 +178,16 @@ $ csess
 Folder no longer exists: /home/you/projects/old-demo
 ```
 
+### Shorter folder names (`CSESS_BASE_DIR`)
+
+If you keep your projects under one directory, set `CSESS_BASE_DIR` in your shell config and folders under it are listed relative to it:
+
+```zsh
+export CSESS_BASE_DIR="$HOME/projects"
+```
+
+`~/projects/web/blog` then shows as `web/blog`. Folders elsewhere, and the base directory itself, are shown as usual. Leave it unset to always show `~/...` paths.
+
 ### Delete picker (`csess --delete`)
 
 The header reads `DELETE MODE`. Arrow to a session and press `Tab` to mark it (a `✗` appears). Mark as many as you like, then press Enter.
